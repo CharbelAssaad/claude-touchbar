@@ -1,0 +1,162 @@
+import AppKit
+
+/// The spark in the Control Strip, and the full-width dashboard it opens:
+///
+///   ✕  [✳ Editing]  ✏️ worker.ts  💬 Claude's latest words, scrolling…  ⏱ 1:40  🔧 30  ✏️ 2  +●  [↗ my-app]
+@MainActor
+final class TouchBarController: NSObject, NSTouchBarDelegate {
+    private static let base = Bundle.main.bundleIdentifier ?? "claude-touchbar"
+    static let stripID = NSTouchBarItem.Identifier(base + ".strip")
+    static let dashboardID = NSTouchBarItem.Identifier(base + ".dashboard")
+
+    /// Tapping the status pill shows the next session.
+    var onCycle: () -> Void = {}
+
+    private let stripItem = NSCustomTouchBarItem(identifier: TouchBarController.stripID)
+    private let stripButton = NSButton(title: "", target: nil, action: nil)
+    private lazy var bar: NSTouchBar = {
+        let b = NSTouchBar()
+        b.delegate = self
+        b.defaultItemIdentifiers = [Self.dashboardID]
+        return b
+    }()
+
+    private let close = NSButton(title: "✕", target: nil, action: nil)
+    private let pill = NSButton(title: "", target: nil, action: nil)
+    private let detail = TouchBarController.label(size: 14, color: .white)
+    private let ticker = TickerView(frame: .zero)
+    private let stats = TouchBarController.label(size: 12, color: Look.dim, mono: true)
+    private let others = TouchBarController.label(size: 13, color: .white)
+    private let jump = NSButton(title: "↗", target: nil, action: nil)
+    private lazy var row: NSStackView = {
+        let stack = NSStackView(views: [close, pill, detail, ticker, stats, others, jump])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.distribution = .fill
+        stack.spacing = 12
+        return stack
+    }()
+
+    private var jumpTarget: String?
+    private var autoPresented = false
+    private var lastPhase: Phase?
+
+    /// Whether the dashboard is on the Touch Bar (so its ticker needs frames).
+    var isOpen: Bool { bar.isVisible }
+
+    func install() {
+        stripButton.target = self
+        stripButton.action = #selector(toggle)
+        // The Control Strip caps its items' width, so the spark goes alone; the clock is on the dashboard.
+        stripButton.imagePosition = .imageOnly
+        stripItem.view = stripButton
+
+        close.target = self
+        close.action = #selector(fold)
+        close.bezelColor = Look.slate
+        close.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        pill.target = self
+        pill.action = #selector(cycle)
+        pill.font = .systemFont(ofSize: 13, weight: .semibold)
+        pill.imagePosition = .imageLeading
+        pill.imageHugsTitle = true
+        // Fixed, or the row jumps as the verb changes.
+        pill.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        detail.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
+        ticker.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        jump.target = self
+        jump.action = #selector(jumpToSession)
+        jump.font = .systemFont(ofSize: 13, weight: .medium)
+        jump.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
+        for view in [close, pill, detail, stats, others, jump] { view.setContentHuggingPriority(.init(750), for: .horizontal) }
+        row.widthAnchor.constraint(equalToConstant: Settings.rowWidth).isActive = true
+
+        DFR.showCloseBox(true)
+        NSTouchBarItem.addSystemTrayItem(stripItem)
+        DFR.setPresence(Self.stripID, true)
+    }
+
+    func uninstall() {
+        NSTouchBar.dismissSystemModalTouchBar(bar)
+        DFR.setPresence(Self.stripID, false)
+        NSTouchBarItem.removeSystemTrayItem(stripItem)
+    }
+
+    func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
+        guard identifier == Self.dashboardID else { return nil }
+        let item = NSCustomTouchBarItem(identifier: identifier)
+        item.view = row
+        return item
+    }
+
+    func show() {
+        // Placement 1 gives the dashboard the whole width; 0 would keep the Control Strip beside it and clip the row.
+        // Without the Control Strip, our ✕ (or the end of the wait) folds it back.
+        NSTouchBar.presentSystemModalTouchBar(bar, placement: 1, systemTrayItemIdentifier: Self.stripID)
+    }
+
+    @objc func fold() {
+        NSTouchBar.minimizeSystemModalTouchBar(bar)
+        autoPresented = false
+        // Folding takes our item out of the Control Strip: put it back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { DFR.setPresence(Self.stripID, true) }
+    }
+
+    @objc private func toggle() {
+        bar.isVisible ? fold() : show()
+    }
+
+    @objc private func cycle() { onCycle() }
+
+    @objc private func jumpToSession() {
+        guard let jumpTarget else { return }
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: jumpTarget), configuration: NSWorkspace.OpenConfiguration())
+        fold()
+    }
+
+    /// Moves the ticker on by `dt` seconds.
+    func advance(_ dt: Double) {
+        if bar.isVisible { ticker.advance(dt) }
+    }
+
+    /// Puts `face` on the Touch Bar. When Claude starts waiting on you, the dashboard opens by itself (unless turned
+    /// off), and folds away again once it no longer is.
+    func render(_ face: Face, t: Double, focused: SessionState?, autoExpand: Bool) {
+        stripButton.image = Spark.image(face.mood, t: t, size: 24, color: Spark.color(face.mood))
+        stripButton.bezelColor = face.stripColor
+        pill.image = Spark.image(face.mood, t: t, size: 20, color: face.pillSparkColor)
+        pill.title = face.pill
+        pill.bezelColor = face.pillColor
+        detail.stringValue = face.detail
+        detail.textColor = face.detailColor
+        detail.isHidden = face.detail.isEmpty
+        ticker.text = face.ticker
+        stats.stringValue = face.stats
+        stats.isHidden = face.stats.isEmpty
+        others.attributedStringValue = face.others
+        others.isHidden = face.others.length == 0
+        jump.title = face.project.isEmpty ? "↗" : "↗ \(face.project)"
+        jump.isHidden = face.project.isEmpty && !face.canJump
+        jump.isEnabled = face.canJump
+        jump.bezelColor = face.jumpColor
+        jumpTarget = focused?.hostApp
+
+        let phase = focused?.phase
+        if autoExpand, phase == .waiting, lastPhase != .waiting, !bar.isVisible {
+            show()
+            autoPresented = true
+        } else if autoPresented, phase != .waiting {
+            fold()
+        }
+        lastPhase = phase
+    }
+
+    private static func label(size: CGFloat, color: NSColor, mono: Bool = false) -> NSTextField {
+        let l = NSTextField(labelWithString: "")
+        l.font = mono ? .monospacedDigitSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)
+        l.textColor = color
+        l.lineBreakMode = .byTruncatingTail
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return l
+    }
+}

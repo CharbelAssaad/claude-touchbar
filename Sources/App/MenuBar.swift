@@ -1,0 +1,101 @@
+import AppKit
+
+/// The same status in the menu bar, for when the Touch Bar is busy, and the way to quit.
+@MainActor
+final class MenuBarController: NSObject, NSMenuDelegate {
+    var onShowTouchBar: () -> Void = {}
+    var snapshot: () -> Snapshot = { Snapshot(sessions: [], today: DayStats()) }
+
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let menu = NSMenu()
+
+    func install() {
+        menu.delegate = self
+        item.menu = menu
+        item.button?.image = Spark.image(.idle, t: 0, size: 16, color: Spark.color(.idle))
+    }
+
+    func render(_ face: Face, t: Double) {
+        item.button?.image = Spark.image(face.mood, t: t, size: 16, color: Spark.color(face.mood))
+        item.button?.imagePosition = face.strip.length == 0 ? .imageOnly : .imageLeading
+        let title = NSMutableAttributedString(string: face.strip.length == 0 ? "" : " ")
+        title.append(face.strip)
+        item.button?.attributedTitle = title
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let snap = snapshot()
+        let now = Date()
+        if snap.sessions.isEmpty { menu.addItem(disabled("No Claude Code session")) }
+        for s in snap.sessions {
+            let line = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: Look.color(s.phase)])
+            line.append(NSAttributedString(string: "\(s.project)  —  \(describe(s, now: now))"))
+            let entry = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            entry.attributedTitle = line
+            entry.isEnabled = false
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+        let t = snap.today
+        menu.addItem(disabled(t.turns == 0 ? "Today: nothing yet" : "Today: \(t.turns) turns · \(Look.duration(t.seconds)) · \(t.tools) tools · \(t.edits) files"))
+        menu.addItem(.separator())
+        menu.addItem(action("Show on Touch Bar", #selector(showTouchBar)))
+        let auto = action("Open the Touch Bar when Claude needs you", #selector(toggleAutoExpand))
+        auto.state = Settings.autoExpand ? .on : .off
+        menu.addItem(auto)
+        menu.addItem(.separator())
+        menu.addItem(action("Quit Claude Touch Bar", #selector(quit), key: "q"))
+    }
+
+    private func describe(_ s: SessionState, now: Date) -> String {
+        let elapsed = s.turnStartedAt.map { Look.clock(now.timeIntervalSince($0)) } ?? ""
+        switch s.phase {
+        case .waiting: return s.message ?? "needs you"
+        case .tool: return "\(Look.verb(s.tool)) \(s.detail ?? "") · \(elapsed)"
+        case .thinking: return "thinking · \(elapsed)"
+        case .compacting: return "compacting"
+        case .done: return "done in \(Look.duration(s.lastTurnSeconds ?? 0))"
+        case .idle: return "idle"
+        }
+    }
+
+    private func disabled(_ title: String) -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        entry.isEnabled = false
+        return entry
+    }
+
+    private func action(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: selector, keyEquivalent: key)
+        entry.target = self
+        return entry
+    }
+
+    @objc private func showTouchBar() { onShowTouchBar() }
+    @objc private func toggleAutoExpand() { Settings.autoExpand.toggle() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// The app's settings, in its `defaults` domain (its bundle identifier), e.g.
+/// `defaults write io.github.claude-touchbar autoExpand -bool false`. rowWidth is read at launch, the rest live.
+enum Settings {
+    private static let store = UserDefaults.standard
+
+    /// The dashboard opens by itself when Claude needs you (also a menu bar switch).
+    static var autoExpand: Bool {
+        get { store.object(forKey: "autoExpand") as? Bool ?? true }
+        set { store.set(newValue, forKey: "autoExpand") }
+    }
+
+    /// The dashboard's width in points: 988 fits the Touch Bar of a MacBook Pro with a physical Esc key (2008
+    /// pixels); the earlier ones with a virtual Esc have room for about 1060.
+    static var rowWidth: CGFloat {
+        CGFloat(store.object(forKey: "rowWidth") as? Double ?? 988)
+    }
+
+    /// A turn at least this long, in seconds, ends with confetti; 0 turns it off.
+    static var confettiAfter: Double {
+        store.object(forKey: "confettiAfter") as? Double ?? 120
+    }
+}
