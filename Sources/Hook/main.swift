@@ -314,13 +314,7 @@ func permission(_ event: [String: Any], session id: String) {
     // Moved on without it: the session is someone else's business now.
     guard let answer else { return }
     update(id, event) { s, _ in
-        guard s.ask?.id == ask.id else { return }
-        s.ask = nil
-        switch answer {
-        case .allow: s.phase = .tool; s.message = nil
-        case .deny: s.phase = .thinking; s.message = nil
-        case .pass: break
-        }
+        if s.ask?.id == ask.id { s.take(answer) }
     }
     decide(answer)
 }

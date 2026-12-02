@@ -1,5 +1,6 @@
 #!/bin/bash
-# Feeds ctb-hook a session's events, as Claude Code would, in a temporary folder, and checks what it writes.
+# Feeds ctb-hook a session's events, as Claude Code would, in a temporary folder, and checks what it writes; then two
+# sessions asking at once, and what the app makes of them (scripts/selftest-app.swift).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOOK=build/ctb-hook
@@ -84,8 +85,9 @@ ms=$(( ($(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000') - start) / 20 )
 [ "$ms" -lt 100 ] && { pass=$((pass + 1)); echo "  ok    ${ms} ms an event"; } || { fail=$((fail + 1)); echo "  FAIL  ${ms} ms an event (wanted under 100)"; }
 
 echo "permission requests"
-held() { for _ in $(seq 1 40); do [ "$(jq -r '.ask != null' "$FILE" 2>/dev/null)" = true ] && return; sleep 0.1; done; }
-answer() { printf '%s' "$1" > "$CTB_DIR/answers/$(jq -r .ask.id "$FILE")"; }
+# Of the session's file, or of the one given.
+held() { for _ in $(seq 1 40); do [ "$(jq -r '.ask != null' "${1:-$FILE}" 2>/dev/null)" = true ] && return; sleep 0.1; done; }
+answer() { printf '%s' "$1" > "$CTB_DIR/answers/$(jq -r .ask.id "${2:-$FILE}")"; }
 same() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "  ok    $1"; else fail=$((fail + 1)); echo "  FAIL  $1: wanted '$3', got '$2'"; fi; }
 ASK_BASH='"tool_name":"Bash","tool_input":{"command":"rm -rf build\nnpm   test"}'
 event UserPromptSubmit
@@ -163,6 +165,36 @@ same "with the app gone (a stale app.json), it is not held" "$(jq -r '.ask == nu
 echo "the end"
 event SessionEnd '"reason":"exit"'
 [ ! -e "$FILE" ] && { pass=$((pass + 1)); echo "  ok    SessionEnd removes the session"; } || { fail=$((fail + 1)); echo "  FAIL  the session file is still there"; }
+
+echo "two sessions asking at once"
+# The app's own Store, Board and Face, without its main: they read the files here as the app would.
+sources=(Sources/Shared/*.swift scripts/selftest-app.swift)
+for f in Sources/App/*.swift; do [ "${f##*/}" = main.swift ] || sources+=("$f"); done
+swiftc -swift-version 5 -import-objc-header Sources/App/PrivateTouchBar.h "${sources[@]}" -o "$CTB_DIR/selftest-app" 2>"$CTB_DIR/swiftc.log" \
+  || { fail=$((fail + 1)); echo "  FAIL  the app's check does not build:"; sed 's/^/        /' "$CTB_DIR/swiftc.log"; }
+A=aaaaaaaa-0000-0000-0000-00000000000a; B=bbbbbbbb-0000-0000-0000-00000000000b; C=cccccccc-0000-0000-0000-00000000000c
+FA="$CTB_DIR/sessions/$A.json"; FB="$CTB_DIR/sessions/$B.json"
+in_session() { send "{\"hook_event_name\":\"$2\",\"session_id\":\"$1\",\"cwd\":\"$REPO\"${3:+,$3}}"; }
+"$CTB_DIR/ClaudeTouchBar" & STANDIN=$!
+echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":30}" > "$CTB_DIR/app.json"
+in_session "$C" UserPromptSubmit
+in_session "$C" PreToolUse '"tool_name":"Bash","tool_input":{"command":"npm run build"}'
+in_session "$A" PermissionRequest '"tool_name":"Bash","tool_input":{"command":"npm test"}' > "$CTB_DIR/out-a" & holding_a=$!
+held "$FA"
+in_session "$B" PermissionRequest '"tool_name":"Bash","tool_input":{"command":"rm -rf dist"}' > "$CTB_DIR/out-b" & holding_b=$!
+held "$FB"
+apart="$([ "$(jq -r .ask.id "$FA")" != "$(jq -r .ask.id "$FB")" ] && echo apart)"
+same "each session holds its own request" "$(jq -r .ask.full "$FA") | $(jq -r .ask.full "$FB") | $apart" "npm test | rm -rf dist | apart"
+if [ -x "$CTB_DIR/selftest-app" ]; then
+  out="$("$CTB_DIR/selftest-app" "$A" "$B" "$C")"; echo "$out"
+  pass=$((pass + $(grep -c '^  ok' <<<"$out"))); fail=$((fail + $(grep -c '^  FAIL' <<<"$out")))
+fi
+answer allow "$FA"; wait $holding_a
+same "Allow on A reaches A alone: B's request is still held" \
+  "$(jq -r .hookSpecificOutput.decision.behavior "$CTB_DIR/out-a") $(jq -r '.ask != null' "$FB") $(kill -0 $holding_b 2>/dev/null && echo holding)" "allow true holding"
+answer deny "$FB"; wait $holding_b
+same "then Deny on B reaches B" "$(jq -r .hookSpecificOutput.decision.behavior "$CTB_DIR/out-b") $(jq -r .phase "$FA") $(jq -r .phase "$FB")" "deny tool thinking"
+kill $STANDIN 2>/dev/null; wait $STANDIN 2>/dev/null
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

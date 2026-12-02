@@ -106,6 +106,19 @@ enum Answer: String {
     case allow, deny, pass
 }
 
+extension SessionState {
+    /// The session once its request is answered: allowed, the tool runs; denied, Claude carries on without it; left
+    /// to the terminal, it still waits there. The hook writes it so, and the app shows it so before the hook has.
+    mutating func take(_ answer: Answer) {
+        ask = nil
+        switch answer {
+        case .allow: phase = .tool; message = nil
+        case .deny: phase = .thinking; message = nil
+        case .pass: break
+        }
+    }
+}
+
 /// The app, as the hook sees it (`Paths.app`).
 struct AppPresence: Codable, Equatable {
     var pid: Int32

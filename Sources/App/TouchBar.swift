@@ -4,9 +4,9 @@ import AppKit
 ///
 ///   ✕  [✳ Editing]  ✏️ worker.ts  💬 Claude's latest words, scrolling…  ⏱ 1:40  🔧 30  ✏️ 2  +●  [↗ my-app]
 ///
-/// and, when a permission request waits for it:
+/// and, when a permission request waits for it (another session asking too):
 ///
-///   ✕  [✳ Needs you]  ⚡️ npm test  Claude needs your permission to use Bash · npm test  [Deny] [Allow]  [↗ my-app]
+///   ✕  [✳ Needs you]  ⚡️ npm test  Claude needs your permission to use Bash · npm test  +1 waiting  [Deny] [Allow]  [↗ my-app]
 @MainActor
 final class TouchBarController: NSObject, NSTouchBarDelegate {
     private static let base = Bundle.main.bundleIdentifier ?? "claude-touchbar"
@@ -183,7 +183,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         detail.textColor = face.detailColor
         detail.isHidden = face.detail.isEmpty
         ticker.text = face.ticker
-        // A request to answer takes the place of the numbers and the other sessions.
+        // A request to answer takes the place of the numbers; the other sessions shrink to how many more are asking.
         if face.askID != askID {
             askID = face.askID
             armedAt = Date().addingTimeInterval(Self.armDelay)
@@ -197,7 +197,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         stats.stringValue = face.stats
         stats.isHidden = face.stats.isEmpty || asking
         others.attributedStringValue = face.others
-        others.isHidden = face.others.length == 0 || asking
+        others.isHidden = face.others.length == 0
         jump.title = face.project.isEmpty ? "↗" : "↗ \(face.project)"
         jump.isHidden = face.project.isEmpty && !face.canJump
         jump.isEnabled = face.canJump

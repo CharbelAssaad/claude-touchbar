@@ -30,14 +30,16 @@ to run the tests, is allowed, and ends.</sub>
 ![The dashboard: ✕, the Editing pill, worker.ts, Claude's latest words, the clock and counts, a dot for another session, ↗ my-app](docs/dashboard.png)
 
 - **the pill**: the tool's verb ("Editing", "Running", "Searching", "Browsing", "Delegating"…), or a musing between
-  tools ("Pondering…", "Noodling…", "Percolating…"); tap it to cycle through your sessions;
+  tools ("Pondering…", "Noodling…", "Percolating…"); tap it to cycle through your sessions (while any of them is
+  asking for you, through those asking);
 - **what the tool is working on**, with an emoji per tool: ⚡️ the command, 📖 or ✏️ the file, 🔎 the search,
   🌐 the page, 🤖 the subagent, 🔌 the MCP server and tool;
 - **a ticker** across the rest of the bar, scrolling when it is long: Claude's latest words in this turn, read from the
   session's transcript (its text only, never its thinking); before it has said anything, your prompt and the turn's
   steps so far (`↳ fix the tests · 📖 a.ts → ⚡️ npm test → ✏️ a.ts`); when the turn ends, its answer;
 - **the turn's numbers**: its clock, tool calls and the files it edited;
-- **a dot per other session**, in its colour;
+- **a dot per other session**, in its colour; while a request waits for you, how many more are asking
+  (`+1 waiting`);
 - **↗ project**: brings that session forward: in Terminal or iTerm2, its very tab (macOS asks once to let Claude Touch
   Bar control them); elsewhere (VS Code, Ghostty, Warp…), the app;
 - **✕** folds the dashboard back into the spark.
@@ -56,6 +58,9 @@ Bash") and folds away once you have answered.
 - **Allow** lets the tool run, once; **Deny** tells Claude you said no, and it carries on without it. "Always allow"
   stays in the terminal;
 - the two take no tap for their first second on the bar, as it can open under fingers on the number row;
+- with several sessions asking, the first to ask comes first, with `+1 waiting` beside it; answer it and the next
+  takes its place at once, the dashboard staying open (its buttons, too, wait out their second). The pill shows
+  another one first;
 - Claude Code's own prompt is up in the terminal all along: answer there instead and the buttons go away. **↗** also
   leaves it to the terminal;
 - questions and plans (`AskUserQuestion`, `ExitPlanMode`) are not yes-or-no: they stay in the terminal.
@@ -159,7 +164,9 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
   left by a session that never ended is removed after six hours.
 - **`scripts/selftest.sh`** feeds the hook a whole session in a temporary folder and checks each step, 20 parallel tool
   calls, garbage input, its speed, and permission requests: held, allowed, denied, answered in the terminal, timed
-  out, too long to show, and never held when the app is off; notifications by type, and the files' permissions.
+  out, too long to show, and never held when the app is off; notifications by type, and the files' permissions;
+  then two sessions asking at once, each answer reaching its own, with the app's own code reading them
+  (`scripts/selftest-app.swift`): which comes first, the pill, and the next taking the place of the one answered.
   `install.sh` runs it first, and installs nothing if it fails.
 
 ## Troubleshooting

@@ -129,6 +129,7 @@ struct Face {
             face.pillSparkColor = .white
             face.detail = s.tool.map { "\(Look.emoji($0))  \(s.detail ?? $0)" } ?? ""
             let ticker = NSMutableAttributedString(string: s.message ?? "Claude is waiting for you", attributes: [.foregroundColor: Look.amber, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
+            let waiting = snap.sessions.filter { $0.phase == .waiting }.count
             if let ask = s.ask {
                 face.askID = ask.id
                 // All of it, scrolling if long, so you see what you allow.
@@ -136,10 +137,11 @@ struct Face {
                     ticker.append(NSAttributedString(string: "   ·   ", attributes: [.foregroundColor: Look.dim, .font: NSFont.systemFont(ofSize: 14)]))
                     ticker.append(NSAttributedString(string: full, attributes: [.foregroundColor: NSColor.white, .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)]))
                 }
+                // Allow and Deny take the dots' room: in their place, how many more sessions are asking for you.
+                face.others = waiting > 1 ? plain("+\(waiting - 1) waiting", Look.amber) : NSAttributedString()
             }
             face.ticker = ticker
             face.jumpColor = Look.amber
-            let waiting = snap.sessions.filter { $0.phase == .waiting }.count
             face.strip = plain(waiting > 1 ? "\(waiting)" : "you", .white)
         case .tool:
             face.pill = Look.verb(s.tool)

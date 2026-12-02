@@ -45,14 +45,18 @@ enum Store {
             if let limit = stalled(s.phase), age > limit, s.ask == nil { s.phase = .idle }
             sessions.append(s)
         }
-        sessions.sort { a, b in
+        return Snapshot(sessions: sorted(sessions, now: now), today: Coding.read(DayStats.self, from: Paths.day(now)) ?? DayStats())
+    }
+
+    /// Most urgent first (`rank`).
+    static func sorted(_ sessions: [SessionState], now: Date) -> [SessionState] {
+        sessions.sorted { a, b in
             let (ra, rb) = (rank(a, now), rank(b, now))
             if ra != rb { return ra < rb }
             // Two asking for you: the one that asked first stays in front, so its Allow and Deny keep still.
             if a.phase == .waiting { return (a.ask?.at ?? a.updatedAt) < (b.ask?.at ?? b.updatedAt) }
             return a.updatedAt > b.updatedAt
         }
-        return Snapshot(sessions: sessions, today: Coding.read(DayStats.self, from: Paths.day(now)) ?? DayStats())
     }
 
     /// Asking for you first; a turn that just ended, for a few seconds, so its finish is seen; then working, done, idle.
@@ -67,4 +71,63 @@ enum Store {
     }
 
     static let justFinished: TimeInterval = 10
+}
+
+/// What the Touch Bar shows between reads of the files: the sessions, as answers given here leave them, and the one in
+/// front.
+struct Board {
+    private(set) var snapshot = Snapshot(sessions: [], today: DayStats())
+    private(set) var focus = 0
+    /// The session the user tapped to, held for a minute.
+    private var pinnedID: String?
+    private var pinnedUntil = Date.distantPast
+    /// Permission requests answered here, until the hook has taken the answer.
+    private var answered: [String: Answer] = [:]
+
+    var focused: SessionState? { snapshot.sessions.indices.contains(focus) ? snapshot.sessions[focus] : nil }
+
+    /// The files, as just read.
+    mutating func load(_ fresh: Snapshot, now: Date) {
+        snapshot = fresh
+        // Answered here, a request is over for the Touch Bar, though the hook may not have taken the answer yet.
+        let held = Set(snapshot.sessions.compactMap { $0.ask?.id })
+        answered = answered.filter { held.contains($0.key) }
+        for i in snapshot.sessions.indices {
+            if let id = snapshot.sessions[i].ask?.id, let answer = answered[id] { snapshot.sessions[i].take(answer) }
+        }
+        settle(now)
+    }
+
+    /// Allow, Deny or ↗ for the request with that id; false when no hook holds it any more.
+    mutating func answer(_ id: String, _ answer: Answer, now: Date) -> Bool {
+        guard let i = snapshot.sessions.firstIndex(where: { $0.ask?.id == id }), snapshot.sessions[i].ask?.isOpen == true else { return false }
+        answered[id] = answer
+        snapshot.sessions[i].take(answer)
+        // Another session asking for you comes forward at once, so the dashboard stays open for it.
+        settle(now)
+        return true
+    }
+
+    /// The pill: the next session. While Claude asks for you, the next one asking: any other would give way at once.
+    mutating func cycle(now: Date) {
+        let sessions = snapshot.sessions
+        guard !sessions.isEmpty else { return }
+        let ring = sessions[0].phase == .waiting ? sessions.indices.filter { sessions[$0].phase == .waiting } : Array(sessions.indices)
+        focus = ring.first { $0 > focus } ?? ring[0]
+        pinnedID = sessions[focus].id
+        pinnedUntil = now.addingTimeInterval(60)
+    }
+
+    /// In order again, with the answers given here, and the session in front: the most urgent, unless the user tapped to
+    /// another in the last minute and it is not one a request for them would wait behind.
+    private mutating func settle(_ now: Date) {
+        snapshot.sessions = Store.sorted(snapshot.sessions, now: now)
+        if let pinnedID, now < pinnedUntil, let i = snapshot.sessions.firstIndex(where: { $0.id == pinnedID }),
+           snapshot.sessions[0].phase != .waiting || snapshot.sessions[i].phase == .waiting {
+            focus = i
+        } else {
+            focus = 0
+            pinnedID = nil
+        }
+    }
 }
