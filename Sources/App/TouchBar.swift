@@ -38,6 +38,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     }()
 
     private var jumpTarget: String?
+    /// The latest face, for a dashboard opened between frames.
+    private var last: (face: Face, t: Double)?
     private var autoPresented = false
     private var lastPhase: Phase?
 
@@ -93,6 +95,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         // Placement 1 gives the dashboard the whole width; 0 would keep the Control Strip beside it and clip the row.
         // Without the Control Strip, our ✕ (or the end of the wait) folds it back.
         NSTouchBar.presentSystemModalTouchBar(bar, placement: 1, systemTrayItemIdentifier: Self.stripID)
+        // Folded, it is not kept up to date: bring it up to date now.
+        if let last { fill(last.face, t: last.t) }
     }
 
     @objc func fold() {
@@ -124,6 +128,22 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     func render(_ face: Face, t: Double, focused: SessionState?, autoExpand: Bool) {
         stripButton.image = Spark.image(face.mood, t: t, size: 24, color: Spark.color(face.mood))
         stripButton.bezelColor = face.stripColor
+        last = (face, t)
+        jumpTarget = focused?.hostApp
+        // The dashboard is drawn only while it is on the Touch Bar.
+        if bar.isVisible { fill(face, t: t) }
+
+        let phase = focused?.phase
+        if autoExpand, phase == .waiting, lastPhase != .waiting, !bar.isVisible {
+            show()
+            autoPresented = true
+        } else if autoPresented, phase != .waiting {
+            fold()
+        }
+        lastPhase = phase
+    }
+
+    private func fill(_ face: Face, t: Double) {
         pill.image = Spark.image(face.mood, t: t, size: 20, color: face.pillSparkColor)
         pill.title = face.pill
         pill.bezelColor = face.pillColor
@@ -139,16 +159,6 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         jump.isHidden = face.project.isEmpty && !face.canJump
         jump.isEnabled = face.canJump
         jump.bezelColor = face.jumpColor
-        jumpTarget = focused?.hostApp
-
-        let phase = focused?.phase
-        if autoExpand, phase == .waiting, lastPhase != .waiting, !bar.isVisible {
-            show()
-            autoPresented = true
-        } else if autoPresented, phase != .waiting {
-            fold()
-        }
-        lastPhase = phase
     }
 
     private static func label(size: CGFloat, color: NSColor, mono: Bool = false) -> NSTextField {

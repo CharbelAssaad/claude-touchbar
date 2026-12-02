@@ -11,6 +11,16 @@ enum Spark {
         case done(age: Double)
         case idle
 
+        var name: String {
+            switch self {
+            case .working: "working"
+            case .waiting: "waiting"
+            case .compacting: "compacting"
+            case .done: "done"
+            case .idle: "idle"
+            }
+        }
+
         /// Whether it moves, so the app can draw fewer frames when nothing does.
         var animates: Bool {
             switch self {

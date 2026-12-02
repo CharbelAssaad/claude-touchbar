@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reload()
         // CTB_PRESENT=1 keeps the dashboard open from the start (the demo and its screenshots).
         if ProcessInfo.processInfo.environment["CTB_PRESENT"] == "1" { touchBar.show() }
-        // 24 frames a second drive the spark; the files are read every twelfth.
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
+        // 15 frames a second drive the spark; the files are read every eighth.
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
     }
@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = Date()
         touchBar.advance(now.timeIntervalSince(lastTick))
         lastTick = now
-        let refresh = frame % 12 == 0
+        let refresh = frame % 8 == 0
         if refresh { reload() }
         // A still spark is drawn only when the files are read, to spare the battery.
         if refresh || moving { render() }
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         moving = face.mood.animates
         let focused = snapshot.sessions.indices.contains(focus) ? snapshot.sessions[focus] : nil
         touchBar.render(face, t: t, focused: focused, autoExpand: Settings.autoExpand)
-        menuBar.render(face, t: t)
+        menuBar.render(face)
     }
 }
 

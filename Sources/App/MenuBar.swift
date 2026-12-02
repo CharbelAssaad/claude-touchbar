@@ -15,8 +15,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         item.button?.image = Spark.image(.idle, t: 0, size: 16, color: Spark.color(.idle))
     }
 
-    func render(_ face: Face, t: Double) {
-        item.button?.image = Spark.image(face.mood, t: t, size: 16, color: Spark.color(face.mood))
+    private var shown = ""
+
+    /// A still spark in the state's colour, set only when the state or the clock changes: each new image makes the
+    /// menu bar lay itself out again, too costly at the Touch Bar's frame rate.
+    func render(_ face: Face) {
+        let key = "\(face.mood.name)|\(face.strip.string)"
+        guard key != shown else { return }
+        shown = key
+        item.button?.image = Spark.image(face.mood, t: 0, size: 16, color: Spark.color(face.mood))
         item.button?.imagePosition = face.strip.length == 0 ? .imageOnly : .imageLeading
         let title = NSMutableAttributedString(string: face.strip.length == 0 ? "" : " ")
         title.append(face.strip)

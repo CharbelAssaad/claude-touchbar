@@ -11,6 +11,10 @@ struct Reply: Equatable {
 @MainActor
 final class TranscriptReader {
     private var cache: [String: (size: UInt64, reply: Reply?)] = [:]
+    private var checked: [String: Date] = [:]
+    private static let every: TimeInterval = 2
+    private static let assistant = Data("\"type\":\"assistant\"".utf8)
+    private static let textBlock = Data("\"type\":\"text\"".utf8)
     private static let window: UInt64 = 512 * 1024
     private let stamps: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -19,6 +23,9 @@ final class TranscriptReader {
     }()
 
     func latest(_ path: String) -> Reply? {
+        // A busy session's transcript grows with every tool call: look again at most every two seconds.
+        if let hit = cache[path], let at = checked[path], Date().timeIntervalSince(at) < Self.every { return hit.reply }
+        checked[path] = Date()
         guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber else { return nil }
         if let hit = cache[path], hit.size == size.uint64Value { return hit.reply }
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
@@ -29,6 +36,8 @@ final class TranscriptReader {
         var reply: Reply?
         // From the end; the first line may be cut by the window, and simply fails to parse.
         for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
+            // Most lines are tool calls and results, some of them large: skip those before parsing anything.
+            guard line.range(of: Self.assistant) != nil, line.range(of: Self.textBlock) != nil else { continue }
             guard let entry = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
                   entry["type"] as? String == "assistant",
                   let content = (entry["message"] as? [String: Any])?["content"] as? [[String: Any]],

@@ -124,7 +124,7 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
 - **The app** is an agent (no Dock icon). It uses the private Touch Bar API that MTMR and Pock use, to put an item in
   the Control Strip and open a bar over whichever app is in front; so it is for building from source, not the App
   Store. It reads only the last half megabyte of a transcript, and only when the file has grown. The spark is drawn at
-  24 frames a second while it moves, and twice a second otherwise. A session that stops sending events (Esc, a closed
+  15 frames a second while it moves, and twice a second otherwise. A session that stops sending events (Esc, a closed
   terminal) falls back to idle after a while; a file left by a session that never ended is removed after six hours.
 - **`scripts/selftest.sh`** feeds the hook a whole session in a temporary folder and checks each step, 20 parallel tool
   calls, garbage input and its speed. `install.sh` runs it first.
