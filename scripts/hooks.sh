@@ -13,7 +13,11 @@ if [ ! -f "$SETTINGS" ]; then
   (umask 077; echo '{}' > "$SETTINGS")
 fi
 cp "$SETTINGS" "$SETTINGS.bak-touchbar"
-TMP="$(mktemp)"
+# Replaced in one rename, so Claude Code (which watches the file) never reads half of it; through a symlink (into a
+# dotfiles repository), the file it points to is the one replaced.
+TARGET="$(realpath "$SETTINGS")"
+TMP="$(mktemp "$(dirname "$TARGET")/.settings.json.XXXXXX")"
+trap 'rm -f "$TMP"' EXIT
 jq --arg cmd "$HOOK" --arg mode "$MODE" '
   # Quoted, as Claude Code runs it through the shell: a folder name with a space must not split it.
   def ours: {type: "command", command: ($cmd | @sh), timeout: 5};
@@ -30,7 +34,5 @@ jq --arg cmd "$HOOK" --arg mode "$MODE" '
   | if (.hooks | length) == 0 then del(.hooks) else . end
 ' "$SETTINGS" > "$TMP"
 jq -e . "$TMP" >/dev/null
-# Written through, not moved over: a settings.json that is a symlink (into a dotfiles repository) stays one.
-cat "$TMP" > "$SETTINGS"
-rm -f "$TMP"
+mv "$TMP" "$TARGET"
 echo "hooks $MODE: $SETTINGS (backup: $SETTINGS.bak-touchbar)"

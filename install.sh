@@ -21,7 +21,7 @@ echo "hook self-test passed"
 
 mkdir -p "$CTB_APP_DIR" "$(dirname "$CTB_HOOK")" "$(dirname "$CTB_PLIST")"
 # The sessions hold prompts and commands: this user's alone, as Claude Code's own files are.
-chmod -R go-rwx "$CTB_DATA"
+chmod -R go-rwx "$CTB_DATA" 2>/dev/null || echo "note: some files in $CTB_DATA belong to another user and stay as they were"
 launchctl bootout "gui/$(id -u)/$CTB_ID" 2>/dev/null || true
 # Swapped in whole: Claude Code may run the hook at any moment, and a signed binary overwritten in place can be
 # killed by the kernel on Apple silicon.

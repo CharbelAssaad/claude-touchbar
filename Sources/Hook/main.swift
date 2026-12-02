@@ -173,7 +173,7 @@ func handle(_ event: [String: Any]) {
     update(id, event) { s, now in
         switch name {
         case "SessionStart":
-            // After a compaction mid-turn the session starts again with Claude still at work.
+            // After an automatic compaction mid-turn the session starts again with Claude still at work.
             if (event["source"] as? String) == "compact", s.turnStartedAt != nil { s.phase = .thinking } else { s.phase = .idle }
         case "UserPromptSubmit":
             s.phase = .thinking
@@ -206,7 +206,10 @@ func handle(_ event: [String: Any]) {
             // the message.
             switch event["notification_type"] as? String ?? (message.localizedCaseInsensitiveContains("waiting for your input") ? "idle_prompt" : "permission_prompt") {
             case "idle_prompt":
+                // Waiting at the prompt: any turn is over (Esc sends no Stop), and no permission is pending.
                 if s.phase != .done { s.phase = .idle }
+                s.turnStartedAt = nil
+                if movesOn(s) { s.ask = nil }
             case "permission_prompt", "elicitation_dialog":
                 s.phase = .waiting
                 s.message = message
@@ -215,6 +218,8 @@ func handle(_ event: [String: Any]) {
             }
         case "PreCompact":
             s.phase = .compacting
+            // /compact is typed at the prompt: no turn is running, whatever an interrupted one left behind.
+            if (event["trigger"] as? String) == "manual" { s.turnStartedAt = nil }
         case "Stop":
             let seconds = s.turnStartedAt.map { now.timeIntervalSince($0) } ?? 0
             s.phase = .done
@@ -243,7 +248,7 @@ func toolName(_ tool: String) -> String {
     return parts.count >= 3 && parts[0] == "mcp" ? "\(parts[1]) · \(parts[2...].joined(separator: "__"))" : tool
 }
 
-/// The longest request the Touch Bar answers, in characters: a longer one could not be shown whole, and stays in the
+/// The longest request the Touch Bar answers, in code points: a longer one could not be shown whole, and stays in the
 /// terminal.
 let longestShown = 600
 
@@ -260,7 +265,9 @@ func flat(_ s: String, _ max: Int) -> String? {
             out += hidden ? String(format: "‹U+%04X›", scalar.value) : String(scalar)
         }
     }
-    return out.count > max ? nil : out
+    // Counted in code points, not characters: one character can stack thousands of them (Hangul jamo, combining
+    // marks) and run far wider than it counts.
+    return out.unicodeScalars.count > max ? nil : out
 }
 
 /// All of what a tool would do, for the Touch Bar to show before you allow it; nil when it cannot be shown whole.

@@ -144,8 +144,8 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
   `Notification`, `PreCompact`, `Stop` and `SessionEnd`. It takes about 10 ms, prints nothing and always exits 0, so
   it can never block or slow Claude, nor add to its context. The one exception is a permission request while the app
   answers them: then it holds the request, beside Claude Code's own prompt, until Allow or Deny (written to
-  `answers/<id>`), the conversation moving on (answered in the terminal: the tool runs, or the next step begins), ↗
-  or `answerWait`, and prints Allow or Deny as Claude Code expects. It holds nothing unless the app is running with
+  `answers/<id>`), the conversation moving on (answered in the terminal: the tool runs, or the next step begins), Esc
+  (Claude Code stops the hook), ↗ or `answerWait`, and prints Allow or Deny as Claude Code expects. It holds nothing unless the app is running with
   the switch on: the app says so in `app.json`. What the hook and the app write is readable by your user alone, as
   Claude Code's own files are. Parallel tool calls run their hooks at once; a lock on each session's
   file keeps the counts right. The branch is read from `.git/HEAD`, and the app to jump to from the hook's parent

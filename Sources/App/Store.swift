@@ -14,7 +14,8 @@ enum Store {
 
     /// With no event for this long, a working session was interrupted (Esc, a closed terminal): no hook says so.
     /// A tool gets longer, as a test suite or a build can run for minutes in silence.
-    /// Waiting too: Esc at a permission prompt sends no event either. A request the hook still holds keeps it.
+    /// Waiting too: Esc at a permission prompt sends no event either (none came in the 100 s after, in a test). A
+    /// request the hook still holds keeps it.
     static func stalled(_ phase: Phase) -> TimeInterval? {
         switch phase {
         case .thinking: 8 * 60
