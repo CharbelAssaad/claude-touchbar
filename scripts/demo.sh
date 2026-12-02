@@ -12,7 +12,8 @@ APP_PID=""
 cleanup() { [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null; rm -rf "$CTB_DIR"; }
 trap cleanup EXIT
 
-build/ClaudeTouchBar.app/Contents/MacOS/ClaudeTouchBar &
+# Answering permissions on, for this run only (the argument domain): step 4 offers Allow and Deny.
+build/ClaudeTouchBar.app/Contents/MacOS/ClaudeTouchBar -answerPermissions YES -answerWait 60 &
 APP_PID=$!
 sleep 1.5
 
@@ -24,6 +25,10 @@ shot() {
   echo "• $1"
   sleep "${2:-2.5}"
   [ -n "$SHOTS" ] && screencapture -b -x "$SHOTS/$1.png"
+}
+tap() { # what a tap on Allow or Deny does: the answer, in a file named after the request the hook holds
+  mkdir -p "$CTB_DIR/answers"
+  printf '%s' "$2" > "$CTB_DIR/answers/$(jq -r .ask.id "$CTB_DIR/sessions/$1.json")"
 }
 backdate() { # moves a session's turn start back by $2 seconds
   local f="$CTB_DIR/sessions/$1.json"
@@ -54,8 +59,13 @@ shot 3-editing
 hook PostToolUse "$A" "$REPO" '"tool_name":"Edit","tool_input":{"file_path":"'"$REPO"'/src/worker.ts"}'
 hook PreToolUse "$A" "$REPO" '"tool_name":"Bash","tool_input":{"command":"npm test"}'
 says "$A" "Running the test suite now."
-hook Notification "$A" "$REPO" '"message":"Claude needs your permission to use Bash"'
+# The hook holds the request until Allow or Deny, then prints the answer for Claude Code.
+hook PermissionRequest "$A" "$REPO" '"tool_name":"Bash","tool_input":{"command":"npm test"}' > "$CTB_DIR/decision" &
+HELD=$!
 shot 4-needs-you 3
+tap "$A" allow
+wait "$HELD"
+echo "  Allow → Claude Code gets $(cat "$CTB_DIR/decision")"
 hook PostToolUse "$A" "$REPO" '"tool_name":"Bash","tool_input":{"command":"npm test"}'
 backdate "$A" 120
 says "$A" "Retries are in: a failed send is tried **three times** with a growing delay, then reported once. The new tests cover the delay, the give-up and a send that succeeds on its second try."

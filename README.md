@@ -33,11 +33,28 @@ no network, and it adds nothing to Claude's context or usage.
   steps so far (`↳ fix the tests · 📖 a.ts → ⚡️ npm test → ✏️ a.ts`); when the turn ends, its answer;
 - **the turn's numbers**: its clock, tool calls and the files it edited;
 - **a dot per other session**, in its colour;
-- **↗ project**: brings the app running that session forward (VS Code, Terminal, iTerm…);
+- **↗ project**: brings that session forward: in Terminal or iTerm2, its very tab (macOS asks once to let Claude Touch
+  Bar control them); elsewhere (VS Code, Ghostty, Warp…), the app;
 - **✕** folds the dashboard back into the spark.
 
 When Claude **needs you**, the dashboard opens by itself with the request ("Claude needs your permission to use
-Bash") and folds away once you have answered. When a turn **ends**, it shows "Done in 3m 12s" with the answer; a turn
+Bash") and folds away once you have answered.
+
+**Allow or Deny from the Touch Bar**, once switched on ("Allow or Deny on the Touch Bar" in the menu bar, or
+`answerPermissions` below):
+
+```
+ ✕  [✳ Needs you]  ⚡️ npm test  Claude needs your permission to use Bash · npm test   [Deny] [Allow]  [↗ my-app]
+```
+
+- the request shows the moment Claude asks, with all of what it would do: the whole command (every line of it), the
+  file's path, the URL, an MCP tool's input;
+- **Allow** lets the tool run, once; **Deny** tells Claude you said no, and it carries on without it. "Always allow"
+  stays in the terminal;
+- the two take no tap for their first second on the bar, as it can open under fingers on the number row;
+- Claude Code's own prompt is up in the terminal all along: answer there instead and the buttons go away. **↗** also
+  leaves it to the terminal;
+- questions and plans (`AskUserQuestion`, `ExitPlanMode`) are not yes-or-no: they stay in the terminal. When a turn **ends**, it shows "Done in 3m 12s" with the answer; a turn
 of two minutes or more gets a few seconds of confetti. With nothing running, it shows your day: turns, time with
 Claude, tools, files and your longest turn.
 
@@ -61,7 +78,7 @@ It checks the requirements, builds, runs the hook's self-test and installs:
 
 - `~/Applications/ClaudeTouchBar.app`, started at login by a LaunchAgent, and again if it crashes ("Quit" from the menu
   bar stays quit until the next login);
-- `~/.claude/touchbar/bin/ctb-hook`, registered in `~/.claude/settings.json` on eight events, next to your other
+- `~/.claude/touchbar/bin/ctb-hook`, registered in `~/.claude/settings.json` on nine events, next to your other
   settings and hooks (a backup is kept as `settings.json.bak-touchbar`).
 
 Claude Code sessions started afterwards report to it, in any project; a running one picks the hooks up after `/hooks`
@@ -91,6 +108,8 @@ Use the same values for `./uninstall.sh`.
 | `autoExpand` | `true` | Open the dashboard by itself when Claude needs you (also a switch in the menu bar) |
 | `confettiAfter` | `120` | Seconds a turn must last to end with confetti; `0` turns it off |
 | `rowWidth` | `988` | The dashboard's width in points; about `1060` suits the earlier Touch Bars with a virtual Esc key. Read at launch |
+| `answerPermissions` | `false` | Allow and Deny on the Touch Bar for permission requests (also a switch in the menu bar) |
+| `answerWait` | `300` | Seconds Allow and Deny stay on offer, at most `590`; the terminal's prompt is there throughout |
 
 ```sh
 defaults write io.github.claude-touchbar confettiAfter -float 300
@@ -100,7 +119,7 @@ defaults write io.github.claude-touchbar confettiAfter -float 300
 
 ```sh
 pkill -x ClaudeTouchBar               # the installed app, so the two do not share the Touch Bar
-./scripts/demo.sh                     # a made-up session plays on the Touch Bar for about 20 seconds
+./scripts/demo.sh                     # a made-up session plays on the Touch Bar for about 20 seconds, Allow included
 CTB_PRESENT=1 ./scripts/demo.sh       # the same with the dashboard open throughout
 ./scripts/demo.sh --shots DIR         # also saves a Touch Bar screenshot of each step in DIR
 launchctl kickstart "gui/$(id -u)/io.github.claude-touchbar"   # the installed app again
@@ -116,18 +135,24 @@ Claude Code ──hook event (JSON on stdin)──▶ ctb-hook ──▶ ~/.clau
 ClaudeTouchBar.app ◀── reads them twice a second ──────────┘  (and the tail of the session's transcript)
 ```
 
-- **`ctb-hook`** runs on `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`,
-  `PreCompact`, `Stop` and `SessionEnd`. It takes about 10 ms, prints nothing and always exits 0, so it can never
-  block or slow Claude, nor add to its context. Parallel tool calls run their hooks at once; a lock on each session's
+- **`ctb-hook`** runs on `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`,
+  `Notification`, `PreCompact`, `Stop` and `SessionEnd`. It takes about 10 ms, prints nothing and always exits 0, so
+  it can never block or slow Claude, nor add to its context. The one exception is a permission request while the app
+  answers them: then it holds the request, beside Claude Code's own prompt, until Allow or Deny (written to
+  `answers/<id>`), an answer in the terminal (Claude Code then stops the hook), ↗ or `answerWait`, and prints
+  Allow or Deny as Claude Code expects. It holds nothing unless the app is running with the switch on: the app
+  says so in `app.json`. Parallel tool calls run their hooks at once; a lock on each session's
   file keeps the counts right. The branch is read from `.git/HEAD`, and the app to jump to from the hook's parent
-  processes.
+  processes (read from the kernel's process table, which also answers for Terminal's `login`, run as root), with the
+  session's terminal device to find its tab.
 - **The app** is an agent (no Dock icon). It uses the private Touch Bar API that MTMR and Pock use, to put an item in
   the Control Strip and open a bar over whichever app is in front; so it is for building from source, not the App
   Store. It reads only the last half megabyte of a transcript, and only when the file has grown. The spark is drawn at
   15 frames a second while it moves, and twice a second otherwise. A session that stops sending events (Esc, a closed
   terminal) falls back to idle after a while; a file left by a session that never ended is removed after six hours.
 - **`scripts/selftest.sh`** feeds the hook a whole session in a temporary folder and checks each step, 20 parallel tool
-  calls, garbage input and its speed. `install.sh` runs it first.
+  calls, garbage input, its speed, and permission requests: held, allowed, denied, answered in the terminal, timed
+  out, and never held when the app is off. `install.sh` runs it first.
 
 ## Troubleshooting
 
@@ -135,6 +160,9 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
   `launchctl print "gui/$(id -u)/io.github.claude-touchbar" | grep state`. It is also in the menu bar.
 - **The spark never moves.** Only sessions started after the install report: restart Claude Code, or open `/hooks` in
   it once. `ls ~/.claude/touchbar/sessions` should list a file per session.
+- **↗ is greyed out, or brings the app but not the tab.** Sessions report their app and tab on their next event. For
+  the tab, Claude Touch Bar needs to control Terminal or iTerm2: System Settings → Privacy & Security → Automation.
+  Each new build asks again.
 - **The dashboard is cut off or leaves a gap.** Set `rowWidth` (Configure) and relaunch the app.
 
 ## Files

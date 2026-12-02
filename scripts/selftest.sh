@@ -62,6 +62,66 @@ for i in $(seq 1 20); do event PreToolUse '"tool_name":"Read","tool_input":{"fil
 ms=$(( ($(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000') - start) / 20 ))
 [ "$ms" -lt 100 ] && { pass=$((pass + 1)); echo "  ok    ${ms} ms an event"; } || { fail=$((fail + 1)); echo "  FAIL  ${ms} ms an event (wanted under 100)"; }
 
+echo "permission requests"
+held() { for _ in $(seq 1 40); do [ "$(jq -r '.ask != null' "$FILE" 2>/dev/null)" = true ] && return; sleep 0.1; done; }
+answer() { printf '%s' "$1" > "$CTB_DIR/answers/$(jq -r .ask.id "$FILE")"; }
+same() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "  ok    $1"; else fail=$((fail + 1)); echo "  FAIL  $1: wanted '$3', got '$2'"; fi; }
+ASK_BASH='"tool_name":"Bash","tool_input":{"command":"rm -rf build\nnpm   test"}'
+event UserPromptSubmit
+out="$(event PermissionRequest "$ASK_BASH")"
+check "a request shows at once" '.phase + " | " + .message' "waiting | Claude needs your permission to use Bash"
+same "with no app, it is not held: nothing printed" "$(jq -r '.ask == null' "$FILE") $out" "true "
+sleep 600 & STANDIN=$!   # stands in for the app: a live process
+trap 'kill $STANDIN 2>/dev/null; rm -rf "$CTB_DIR"' EXIT
+echo "{\"pid\":$STANDIN,\"answers\":false,\"wait\":5}" > "$CTB_DIR/app.json"
+out="$(event PermissionRequest "$ASK_BASH")"
+same "with the app not answering, it is not held" "$(jq -r '.ask == null' "$FILE") $out" "true "
+echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":5}" > "$CTB_DIR/app.json"
+event PermissionRequest "$ASK_BASH" > "$CTB_DIR/out" & waiting=$!
+held
+check "held for the Touch Bar, every line of the command shown" '.ask.full' "rm -rf build ⏎ npm test"
+answer allow; wait $waiting
+same "Allow prints allow" "$(jq -r .hookSpecificOutput.hookEventName,.hookSpecificOutput.decision.behavior "$CTB_DIR/out" | tr '\n' ' ')" "PermissionRequest allow "
+check "allowed: the tool runs, the request is gone" '.phase + " " + (.ask == null|tostring)' "tool true"
+same "the answer file is taken away" "$(ls "$CTB_DIR/answers" | wc -l | tr -d ' ')" "0"
+event PermissionRequest '"tool_name":"WebFetch","tool_input":{"url":"https://example.com/a"}' > "$CTB_DIR/out" & waiting=$!
+held; answer deny; wait $waiting
+same "Deny prints deny, with a reason for Claude" "$(jq -r '.hookSpecificOutput.decision | .behavior + " " + (.message != null|tostring)' "$CTB_DIR/out")" "deny true"
+check "denied: back to thinking" '.phase + " " + (.ask == null|tostring)' "thinking true"
+event PermissionRequest "$ASK_BASH" > "$CTB_DIR/out" & waiting=$!
+held; answer pass; wait $waiting
+same "↗ leaves it to the terminal: nothing printed" "$(cat "$CTB_DIR/out")" ""
+check "and it still waits for you" '.phase + " " + (.ask == null|tostring)' "waiting true"
+event PermissionRequest "$ASK_BASH" > "$CTB_DIR/out" & waiting=$!
+held
+event PostToolUse '"tool_name":"Read","tool_input":{"file_path":"/repo/a.ts"}'
+check "a parallel tool finishing leaves the request held" '.ask != null' "true"
+event PostToolUse '"tool_name":"Bash","tool_input":{"command":"npm test"}'
+wait $waiting
+same "answered in the terminal: the hook lets go, printing nothing" "$(cat "$CTB_DIR/out")" ""
+check "and the request is gone" '.ask == null' "true"
+event PermissionRequest '"tool_name":"Bash","tool_input":{"command":"ls"},"agent_id":"sub-1"' > "$CTB_DIR/out" & waiting=$!
+held
+event PreToolUse '"tool_name":"Read","tool_input":{"file_path":"/repo/a.ts"}'
+check "the main conversation moving on leaves a subagent's request held" '.ask.agent' "sub-1"
+answer allow; wait $waiting
+echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":1}" > "$CTB_DIR/app.json"
+start=$(date +%s)
+out="$(event PermissionRequest "$ASK_BASH")"
+same "unanswered, it is left to the terminal when the wait runs out" "$out $(( $(date +%s) - start < 4 ))" " 1"
+check "leaving no request behind" '.ask == null' "true"
+echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":30}" > "$CTB_DIR/app.json"
+event PermissionRequest "$ASK_BASH" > "$CTB_DIR/out" & waiting=$!
+held; start=$(date +%s)
+echo "{\"pid\":$STANDIN,\"answers\":false,\"wait\":30}" > "$CTB_DIR/app.json"
+wait $waiting
+same "switched off meanwhile, it lets go within a second" "$(cat "$CTB_DIR/out") $(( $(date +%s) - start < 3 ))" " 1"
+out="$(event PermissionRequest '"tool_name":"AskUserQuestion","tool_input":{"questions":[]}')"
+same "a question for you stays in the terminal" "$(jq -r '.ask == null' "$FILE") $out" "true "
+kill $STANDIN 2>/dev/null; wait $STANDIN 2>/dev/null
+out="$(event PermissionRequest "$ASK_BASH")"
+same "with the app gone (a stale app.json), it is not held" "$(jq -r '.ask == null' "$FILE") $out" "true "
+
 echo "the end"
 event SessionEnd '"reason":"exit"'
 [ ! -e "$FILE" ] && { pass=$((pass + 1)); echo "  ok    SessionEnd removes the session"; } || { fail=$((fail + 1)); echo "  FAIL  the session file is still there"; }

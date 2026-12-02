@@ -3,6 +3,10 @@ import AppKit
 /// The spark in the Control Strip, and the full-width dashboard it opens:
 ///
 ///   ✕  [✳ Editing]  ✏️ worker.ts  💬 Claude's latest words, scrolling…  ⏱ 1:40  🔧 30  ✏️ 2  +●  [↗ my-app]
+///
+/// and, when a permission request waits for it:
+///
+///   ✕  [✳ Needs you]  ⚡️ npm test  Claude needs your permission to use Bash · npm test  [Deny] [Allow]  [↗ my-app]
 @MainActor
 final class TouchBarController: NSObject, NSTouchBarDelegate {
     private static let base = Bundle.main.bundleIdentifier ?? "claude-touchbar"
@@ -11,6 +15,12 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     /// Tapping the status pill shows the next session.
     var onCycle: () -> Void = {}
+    /// Allow, Deny, or ↗ (left to the terminal) for the permission request with that id.
+    var onAnswer: (String, Answer) -> Void = { _, _ in }
+
+    /// Allow and Deny take no tap until they have been on the Touch Bar this long: the bar can open by itself under
+    /// fingers on the number row.
+    static let armDelay: TimeInterval = 1
 
     private let stripItem = NSCustomTouchBarItem(identifier: TouchBarController.stripID)
     private let stripButton = NSButton(title: "", target: nil, action: nil)
@@ -27,9 +37,11 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private let ticker = TickerView(frame: .zero)
     private let stats = TouchBarController.label(size: 12, color: Look.dim, mono: true)
     private let others = TouchBarController.label(size: 13, color: .white)
+    private let deny = NSButton(title: "Deny", target: nil, action: nil)
+    private let allow = NSButton(title: "Allow", target: nil, action: nil)
     private let jump = NSButton(title: "↗", target: nil, action: nil)
     private lazy var row: NSStackView = {
-        let stack = NSStackView(views: [close, pill, detail, ticker, stats, others, jump])
+        let stack = NSStackView(views: [close, pill, detail, ticker, stats, others, deny, allow, jump])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.distribution = .fill
@@ -37,11 +49,15 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         return stack
     }()
 
-    private var jumpTarget: String?
+    /// Where ↗ goes: the app hosting the focused session, and its terminal.
+    private var jumpTarget: (app: String, tty: String?)?
     /// The latest face, for a dashboard opened between frames.
     private var last: (face: Face, t: Double)?
     private var autoPresented = false
     private var lastPhase: Phase?
+    /// The permission request on show, and from when Allow and Deny take a tap.
+    private var askID: String?
+    private var armedAt = Date.distantFuture
 
     /// Whether the dashboard is on the Touch Bar (so its ticker needs frames).
     var isOpen: Bool { bar.isVisible }
@@ -66,11 +82,19 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         pill.widthAnchor.constraint(equalToConstant: 150).isActive = true
         detail.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
         ticker.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        for (button, color, selector) in [(deny, Look.red, #selector(denyTapped)), (allow, Look.green, #selector(allowTapped))] {
+            button.target = self
+            button.action = selector
+            button.bezelColor = color
+            button.font = .systemFont(ofSize: 13, weight: .semibold)
+            button.widthAnchor.constraint(equalToConstant: 76).isActive = true
+            button.isHidden = true
+        }
         jump.target = self
         jump.action = #selector(jumpToSession)
         jump.font = .systemFont(ofSize: 13, weight: .medium)
         jump.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
-        for view in [close, pill, detail, stats, others, jump] { view.setContentHuggingPriority(.init(750), for: .horizontal) }
+        for view in [close, pill, detail, stats, others, deny, allow, jump] { view.setContentHuggingPriority(.init(750), for: .horizontal) }
         row.widthAnchor.constraint(equalToConstant: Settings.rowWidth).isActive = true
 
         DFR.showCloseBox(true)
@@ -102,6 +126,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     @objc func fold() {
         NSTouchBar.minimizeSystemModalTouchBar(bar)
         autoPresented = false
+        // Opened again, Allow and Deny wait out their delay again.
+        askID = nil
         // Folding takes our item out of the Control Strip: put it back.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { DFR.setPresence(Self.stripID, true) }
     }
@@ -112,9 +138,19 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     @objc private func cycle() { onCycle() }
 
+    @objc private func allowTapped() { answer(.allow) }
+    @objc private func denyTapped() { answer(.deny) }
+
+    private func answer(_ answer: Answer) {
+        guard let askID, Date() >= armedAt else { return }
+        onAnswer(askID, answer)
+    }
+
     @objc private func jumpToSession() {
+        // Going to the terminal leaves the request to Claude Code's own prompt there.
+        if let askID { onAnswer(askID, .pass) }
         guard let jumpTarget else { return }
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: jumpTarget), configuration: NSWorkspace.OpenConfiguration())
+        Jump.to(app: jumpTarget.app, tty: jumpTarget.tty)
         fold()
     }
 
@@ -129,7 +165,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         stripButton.image = Spark.image(face.mood, t: t, size: 24, color: Spark.color(face.mood))
         stripButton.bezelColor = face.stripColor
         last = (face, t)
-        jumpTarget = focused?.hostApp
+        jumpTarget = focused?.hostApp.map { ($0, focused?.tty) }
         // The dashboard is drawn only while it is on the Touch Bar.
         if bar.isVisible { fill(face, t: t) }
 
@@ -151,10 +187,21 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         detail.textColor = face.detailColor
         detail.isHidden = face.detail.isEmpty
         ticker.text = face.ticker
+        // A request to answer takes the place of the numbers and the other sessions.
+        if face.askID != askID {
+            askID = face.askID
+            armedAt = Date().addingTimeInterval(Self.armDelay)
+        }
+        let asking = askID != nil
+        let armed = asking && Date() >= armedAt
+        for button in [deny, allow] {
+            button.isHidden = !asking
+            button.isEnabled = armed
+        }
         stats.stringValue = face.stats
-        stats.isHidden = face.stats.isEmpty
+        stats.isHidden = face.stats.isEmpty || asking
         others.attributedStringValue = face.others
-        others.isHidden = face.others.length == 0
+        others.isHidden = face.others.length == 0 || asking
         jump.title = face.project.isEmpty ? "↗" : "↗ \(face.project)"
         jump.isHidden = face.project.isEmpty && !face.canJump
         jump.isEnabled = face.canJump

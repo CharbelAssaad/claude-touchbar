@@ -18,6 +18,8 @@ jq --arg cmd "$HOOK" --arg mode "$MODE" '
   | if $mode == "add" then
       reduce ("SessionStart", "UserPromptSubmit", "Notification", "PreCompact", "Stop", "SessionEnd") as $e (.; .hooks[$e] += [{hooks: [ours]}])
       | reduce ("PreToolUse", "PostToolUse") as $e (.; .hooks[$e] += [{matcher: "*", hooks: [ours]}])
+      # Held open for Allow or Deny on the Touch Bar, when the app answers them: up to 590 seconds (its `answerWait`).
+      | .hooks.PermissionRequest += [{matcher: "*", hooks: [ours | .timeout = 600]}]
     else . end
   | if (.hooks | length) == 0 then del(.hooks) else . end
 ' "$SETTINGS" > "$TMP"

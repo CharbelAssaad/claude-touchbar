@@ -8,6 +8,7 @@ enum Look {
     static let amberDim = NSColor(srgbRed: 0.50, green: 0.32, blue: 0.05, alpha: 1)
     static let green = NSColor(srgbRed: 0.24, green: 0.66, blue: 0.36, alpha: 1)
     static let violet = NSColor(srgbRed: 0.50, green: 0.40, blue: 0.86, alpha: 1)
+    static let red = NSColor(srgbRed: 0.78, green: 0.27, blue: 0.24, alpha: 1)
     static let slate = NSColor(white: 0.24, alpha: 1)
     static let dim = NSColor(white: 0.62, alpha: 1)
 
@@ -98,6 +99,8 @@ struct Face {
     var stripColor: NSColor?
     var canJump: Bool
     var jumpColor: NSColor?
+    /// The permission request Allow and Deny answer, when the hook holds one for the Touch Bar.
+    var askID: String? = nil
 
     /// `t` is the animation clock in seconds; `focus` the session the user tapped to; `reply` Claude's latest words
     /// in that session.
@@ -127,7 +130,16 @@ struct Face {
             face.pillColor = pulse ? Look.amber : Look.amberDim
             face.pillSparkColor = .white
             face.detail = s.tool.map { "\(Look.emoji($0))  \(s.detail ?? $0)" } ?? ""
-            face.ticker = NSAttributedString(string: s.message ?? "Claude is waiting for you", attributes: [.foregroundColor: Look.amber, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
+            let ticker = NSMutableAttributedString(string: s.message ?? "Claude is waiting for you", attributes: [.foregroundColor: Look.amber, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
+            if let ask = s.ask {
+                face.askID = ask.id
+                // All of it, scrolling if long, so you see what you allow.
+                if let full = ask.full, !full.isEmpty {
+                    ticker.append(NSAttributedString(string: "   ·   ", attributes: [.foregroundColor: Look.dim, .font: NSFont.systemFont(ofSize: 14)]))
+                    ticker.append(NSAttributedString(string: full, attributes: [.foregroundColor: NSColor.white, .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)]))
+                }
+            }
+            face.ticker = ticker
             face.jumpColor = Look.amber
             let waiting = snap.sessions.filter { $0.phase == .waiting }.count
             face.strip = plain(waiting > 1 ? "\(waiting)" : "you", .white)

@@ -13,6 +13,14 @@ enum Paths {
     }()
     static let sessions = root.appendingPathComponent("sessions", isDirectory: true)
     static let stats = root.appendingPathComponent("stats", isDirectory: true)
+    /// The Touch Bar's answers to permission requests, one small file each, read by the hook holding the request.
+    static let answers = root.appendingPathComponent("answers", isDirectory: true)
+    /// Written by the app while it runs: whether the hook should hold permission requests for the Touch Bar.
+    static let app = root.appendingPathComponent("app.json")
+
+    static func answer(_ askID: String) -> URL {
+        answers.appendingPathComponent(String(askID.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(64)))
+    }
 
     static func session(_ id: String) -> URL {
         // Session ids are UUIDs; anything else is reduced to safe characters.
@@ -63,13 +71,48 @@ struct SessionState: Codable {
     var editedFiles: [String]
     /// The app hosting the session (Terminal, VS Code…), so the Touch Bar can jump to it.
     var hostApp: String?
+    /// The session's terminal (`/dev/ttys003`): in Terminal and iTerm2, the tab to bring forward.
+    var tty: String?
     /// The session's transcript, where the app reads Claude's latest words.
     var transcript: String?
     /// The prompt that started the turn, on one line.
     var prompt: String?
     /// The turn's latest tool calls, oldest first, for the trail on the ticker.
     var recent: [Step]?
+    /// A permission request the hook is holding open for the Touch Bar to answer.
+    var ask: Ask?
     var updatedAt: Date
+}
+
+/// A permission request held open by the hook (`answerPermissions`): Allow and Deny on the Touch Bar answer it.
+struct Ask: Codable, Equatable {
+    var id: String
+    /// The hook process holding it: once that is gone, so is the question.
+    var pid: Int32
+    var tool: String
+    /// All of what the tool would do, on one line: the whole command, the file's path, the URL.
+    var full: String?
+    var at: Date
+    /// The subagent asking, if not the main conversation (`agent_id`).
+    var agent: String?
+
+    var isOpen: Bool { pid > 0 && (kill(pid, 0) == 0 || errno == EPERM) }
+}
+
+/// The Touch Bar's answer to an `Ask`. `pass` leaves the request to Claude Code's own prompt.
+enum Answer: String {
+    case allow, deny, pass
+}
+
+/// The app, as the hook sees it (`Paths.app`).
+struct AppPresence: Codable, Equatable {
+    var pid: Int32
+    /// Whether to hold permission requests for the Touch Bar.
+    var answers: Bool
+    /// For how long, in seconds, before leaving the request to Claude Code's own prompt.
+    var wait: Double
+
+    var isRunning: Bool { pid > 0 && (kill(pid, 0) == 0 || errno == EPERM) }
 }
 
 struct Step: Codable, Equatable {

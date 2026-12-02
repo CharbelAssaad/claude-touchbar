@@ -35,6 +35,9 @@ enum Store {
                 try? fm.removeItem(atPath: url.path + ".lock")
                 continue
             }
+            // A request the hook still holds keeps the session waiting, whatever a parallel tool call wrote since; one it
+            // no longer holds (answered in the terminal, the hook stopped) is no question for the Touch Bar.
+            if let ask = s.ask { if ask.isOpen { s.phase = .waiting } else { s.ask = nil } }
             if s.phase == .done, age > doneFor { s.phase = .idle }
             if let limit = stalled(s.phase), age > limit { s.phase = .idle }
             sessions.append(s)

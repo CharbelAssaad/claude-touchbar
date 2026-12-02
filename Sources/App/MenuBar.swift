@@ -51,6 +51,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let auto = action("Open the Touch Bar when Claude needs you", #selector(toggleAutoExpand))
         auto.state = Settings.autoExpand ? .on : .off
         menu.addItem(auto)
+        let answer = action("Allow or Deny on the Touch Bar", #selector(toggleAnswerPermissions))
+        answer.state = Settings.answerPermissions ? .on : .off
+        menu.addItem(answer)
         menu.addItem(.separator())
         menu.addItem(action("Quit Claude Touch Bar", #selector(quit), key: "q"))
     }
@@ -81,6 +84,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func showTouchBar() { onShowTouchBar() }
     @objc private func toggleAutoExpand() { Settings.autoExpand.toggle() }
+    @objc private func toggleAnswerPermissions() { Settings.answerPermissions.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
@@ -99,6 +103,19 @@ enum Settings {
     /// pixels); the earlier ones with a virtual Esc have room for about 1060.
     static var rowWidth: CGFloat {
         CGFloat(store.object(forKey: "rowWidth") as? Double ?? 988)
+    }
+
+    /// Allow and Deny on the Touch Bar for Claude's permission requests (also a menu bar switch). Off, the hook never
+    /// waits. (`bool(forKey:)` also reads `-answerPermissions YES` on the command line, as the demo starts the app.)
+    static var answerPermissions: Bool {
+        get { store.object(forKey: "answerPermissions") == nil ? false : store.bool(forKey: "answerPermissions") }
+        set { store.set(newValue, forKey: "answerPermissions") }
+    }
+
+    /// For how long, in seconds, Allow and Deny stay on offer (at most 590). Claude Code's own prompt is up in the
+    /// terminal all along, and whichever answers first wins.
+    static var answerWait: Double {
+        store.object(forKey: "answerWait") == nil ? 300 : store.double(forKey: "answerWait")
     }
 
     /// A turn at least this long, in seconds, ends with confetti; 0 turns it off.
