@@ -50,29 +50,31 @@ Bash") and folds away once you have answered.
 
 ![Needs you: npm test, "Claude needs your permission to use Bash · npm test", Deny, Allow, ↗ my-app](docs/allow-deny.png)
 
-- the request shows the moment Claude asks, with all of what it would do: the whole command (every line of it), the
-  file's path, the URL, an MCP tool's input;
+- the request shows the moment Claude asks, with all of what it would do: the whole command (every line of it, with
+  any hidden or direction-changing character shown as its code), the URL, an MCP tool's input; for an edit, the
+  file's path (the change itself is in the terminal). A request too long to show whole stays in the terminal;
 - **Allow** lets the tool run, once; **Deny** tells Claude you said no, and it carries on without it. "Always allow"
   stays in the terminal;
 - the two take no tap for their first second on the bar, as it can open under fingers on the number row;
 - Claude Code's own prompt is up in the terminal all along: answer there instead and the buttons go away. **↗** also
   leaves it to the terminal;
-- questions and plans (`AskUserQuestion`, `ExitPlanMode`) are not yes-or-no: they stay in the terminal. When a turn **ends**, it shows "Done in 3m 12s" with the answer; a turn
-of two minutes or more gets a few seconds of confetti. With nothing running, it shows your day: turns, time with
-Claude, tools, files and your longest turn.
+- questions and plans (`AskUserQuestion`, `ExitPlanMode`) are not yes-or-no: they stay in the terminal.
+
+When a turn **ends**, it shows "Done in 3m 12s" with the answer; a turn of two minutes or more gets a few seconds of
+confetti. With nothing running, it shows your day: turns, time with Claude, tools, files and your longest turn.
 
 ## Requirements
 
-- A MacBook Pro with a Touch Bar (2016 – 2022), with the Control Strip showing: System Settings → Keyboard →
-  Touch Bar Settings → "Show Control Strip" on.
-- The Xcode Command Line Tools: `xcode-select --install`.
+- A MacBook Pro with a Touch Bar (2017 – 2022) on macOS 13.5 or later, with the Control Strip showing: System
+  Settings → Keyboard → Touch Bar Settings → "Show Control Strip" on.
+- The Xcode Command Line Tools, 15 or later (Swift 5.9): `xcode-select --install`.
 - `jq`: included in macOS 15 and later; before that, `brew install jq`.
 - Claude Code.
 
 ## Install
 
 ```sh
-git clone <this repo> claude-touchbar
+git clone https://github.com/CharbelAssaad/claude-touchbar.git
 cd claude-touchbar
 ./install.sh
 ```
@@ -86,7 +88,7 @@ It checks the requirements, builds, runs the hook's self-test and installs:
 
 Claude Code sessions started afterwards report to it, in any project; a running one picks the hooks up after `/hooks`
 or a restart. Run `./install.sh` again after pulling changes. `./uninstall.sh` takes all of it out again, your other
-hooks and settings left as they were.
+hooks and settings left as they were; sessions still running then call the removed hook until `/hooks` or a restart.
 
 ## Configure
 
@@ -142,9 +144,10 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
   `Notification`, `PreCompact`, `Stop` and `SessionEnd`. It takes about 10 ms, prints nothing and always exits 0, so
   it can never block or slow Claude, nor add to its context. The one exception is a permission request while the app
   answers them: then it holds the request, beside Claude Code's own prompt, until Allow or Deny (written to
-  `answers/<id>`), an answer in the terminal (Claude Code then stops the hook), ↗ or `answerWait`, and prints
-  Allow or Deny as Claude Code expects. It holds nothing unless the app is running with the switch on: the app
-  says so in `app.json`. Parallel tool calls run their hooks at once; a lock on each session's
+  `answers/<id>`), the conversation moving on (answered in the terminal: the tool runs, or the next step begins), ↗
+  or `answerWait`, and prints Allow or Deny as Claude Code expects. It holds nothing unless the app is running with
+  the switch on: the app says so in `app.json`. What the hook and the app write is readable by your user alone, as
+  Claude Code's own files are. Parallel tool calls run their hooks at once; a lock on each session's
   file keeps the counts right. The branch is read from `.git/HEAD`, and the app to jump to from the hook's parent
   processes (read from the kernel's process table, which also answers for Terminal's `login`, run as root), with the
   session's terminal device to find its tab.
@@ -152,10 +155,12 @@ ClaudeTouchBar.app ◀── reads them twice a second ────────�
   the Control Strip and open a bar over whichever app is in front; so it is for building from source, not the App
   Store. It reads only the last half megabyte of a transcript, and only when the file has grown. The spark is drawn at
   15 frames a second while it moves, and twice a second otherwise. A session that stops sending events (Esc, a closed
-  terminal) falls back to idle after a while; a file left by a session that never ended is removed after six hours.
+  terminal) falls back to idle after a while, one waiting on you included unless the hook holds its request; a file
+  left by a session that never ended is removed after six hours.
 - **`scripts/selftest.sh`** feeds the hook a whole session in a temporary folder and checks each step, 20 parallel tool
   calls, garbage input, its speed, and permission requests: held, allowed, denied, answered in the terminal, timed
-  out, and never held when the app is off. `install.sh` runs it first.
+  out, too long to show, and never held when the app is off; notifications by type, and the files' permissions.
+  `install.sh` runs it first, and installs nothing if it fails.
 
 ## Troubleshooting
 

@@ -14,12 +14,14 @@ enum Store {
 
     /// With no event for this long, a working session was interrupted (Esc, a closed terminal): no hook says so.
     /// A tool gets longer, as a test suite or a build can run for minutes in silence.
+    /// Waiting too: Esc at a permission prompt sends no event either. A request the hook still holds keeps it.
     static func stalled(_ phase: Phase) -> TimeInterval? {
         switch phase {
         case .thinking: 8 * 60
         case .compacting: 10 * 60
+        case .waiting: 15 * 60
         case .tool: 30 * 60
-        case .idle, .waiting, .done: nil
+        case .idle, .done: nil
         }
     }
 
@@ -39,10 +41,16 @@ enum Store {
             // no longer holds (answered in the terminal, the hook stopped) is no question for the Touch Bar.
             if let ask = s.ask { if ask.isOpen { s.phase = .waiting } else { s.ask = nil } }
             if s.phase == .done, age > doneFor { s.phase = .idle }
-            if let limit = stalled(s.phase), age > limit { s.phase = .idle }
+            if let limit = stalled(s.phase), age > limit, s.ask == nil { s.phase = .idle }
             sessions.append(s)
         }
-        sessions.sort { rank($0, now) != rank($1, now) ? rank($0, now) < rank($1, now) : $0.updatedAt > $1.updatedAt }
+        sessions.sort { a, b in
+            let (ra, rb) = (rank(a, now), rank(b, now))
+            if ra != rb { return ra < rb }
+            // Two asking for you: the one that asked first stays in front, so its Allow and Deny keep still.
+            if a.phase == .waiting { return (a.ask?.at ?? a.updatedAt) < (b.ask?.at ?? b.updatedAt) }
+            return a.updatedAt > b.updatedAt
+        }
         return Snapshot(sessions: sessions, today: Coding.read(DayStats.self, from: Paths.day(now)) ?? DayStats())
     }
 

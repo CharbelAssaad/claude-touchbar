@@ -12,11 +12,21 @@ need jq "macOS 15 and later include it; before that: brew install jq"
 pgrep -q TouchBarServer || echo "note: this Mac shows no Touch Bar; the app will still run in the menu bar."
 
 ./build.sh
-./scripts/selftest.sh >/dev/null && echo "hook self-test passed"
+out="$(./scripts/selftest.sh)" || {
+  printf '%s\n' "$out" | grep -v '^  ok' >&2
+  echo "the hook's self-test failed: nothing was installed" >&2
+  exit 1
+}
+echo "hook self-test passed"
 
 mkdir -p "$CTB_APP_DIR" "$(dirname "$CTB_HOOK")" "$(dirname "$CTB_PLIST")"
+# The sessions hold prompts and commands: this user's alone, as Claude Code's own files are.
+chmod -R go-rwx "$CTB_DATA"
 launchctl bootout "gui/$(id -u)/$CTB_ID" 2>/dev/null || true
-cp build/ctb-hook "$CTB_HOOK"
+# Swapped in whole: Claude Code may run the hook at any moment, and a signed binary overwritten in place can be
+# killed by the kernel on Apple silicon.
+cp build/ctb-hook "$CTB_HOOK.new"
+mv -f "$CTB_HOOK.new" "$CTB_HOOK"
 rm -rf "$CTB_APP"
 cp -R build/ClaudeTouchBar.app "$CTB_APP"
 ./scripts/hooks.sh add

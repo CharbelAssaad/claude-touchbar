@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Where the hook and the app meet: one small JSON file per Claude Code session, plus a file of totals per day.
@@ -92,6 +93,7 @@ struct Ask: Codable, Equatable {
     var tool: String
     /// All of what the tool would do, on one line: the whole command, the file's path, the URL.
     var full: String?
+    /// When Claude asked: the oldest request comes first on the Touch Bar.
     var at: Date
     /// The subagent asking, if not the main conversation (`agent_id`).
     var agent: String?
@@ -112,7 +114,13 @@ struct AppPresence: Codable, Equatable {
     /// For how long, in seconds, before leaving the request to Claude Code's own prompt.
     var wait: Double
 
-    var isRunning: Bool { pid > 0 && (kill(pid, 0) == 0 || errno == EPERM) }
+    /// That process is alive and is the app: a pid left in a stale file may have gone to another process since.
+    var isRunning: Bool {
+        guard pid > 0, kill(pid, 0) == 0 || errno == EPERM else { return false }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        return String(cString: buffer).hasSuffix("/ClaudeTouchBar")
+    }
 }
 
 struct Step: Codable, Equatable {

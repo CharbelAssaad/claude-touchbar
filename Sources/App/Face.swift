@@ -3,7 +3,6 @@ import AppKit
 enum Look {
     /// Claude's orange.
     static let coral = NSColor(srgbRed: 0.85, green: 0.47, blue: 0.34, alpha: 1)
-    static let coralDim = NSColor(srgbRed: 0.45, green: 0.24, blue: 0.17, alpha: 1)
     static let amber = NSColor(srgbRed: 0.96, green: 0.65, blue: 0.14, alpha: 1)
     static let amberDim = NSColor(srgbRed: 0.50, green: 0.32, blue: 0.05, alpha: 1)
     static let green = NSColor(srgbRed: 0.24, green: 0.66, blue: 0.36, alpha: 1)
@@ -96,7 +95,6 @@ struct Face {
     var project: String
     /// Beside the spark in the menu bar: the clock, "you", or nothing.
     var strip: NSAttributedString
-    var stripColor: NSColor?
     var canJump: Bool
     var jumpColor: NSColor?
     /// The permission request Allow and Deny answer, when the hook holds one for the Touch Bar.
@@ -120,7 +118,7 @@ struct Face {
             stats: "⏱ \(Look.clock(elapsed))  🔧 \(s.toolCount)  ✏️ \(files)",
             others: dots(snap.sessions, except: index),
             project: s.project,
-            strip: clock(elapsed), stripColor: nil,
+            strip: clock(elapsed),
             canJump: s.hostApp != nil, jumpColor: nil)
 
         switch s.phase {
@@ -190,7 +188,7 @@ struct Face {
             detail: "", detailColor: Look.dim,
             ticker: NSAttributedString(string: sessionCount == 0 ? "No Claude Code session  ·  \(day)" : day, attributes: [.foregroundColor: Look.dim, .font: NSFont.systemFont(ofSize: 14)]),
             stats: stats, others: NSAttributedString(), project: "",
-            strip: NSAttributedString(), stripColor: nil, canJump: false, jumpColor: nil)
+            strip: NSAttributedString(), canJump: false, jumpColor: nil)
     }
 
     /// Claude speaking: a speech mark, then its words.

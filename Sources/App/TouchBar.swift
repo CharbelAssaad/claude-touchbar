@@ -59,9 +59,6 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private var askID: String?
     private var armedAt = Date.distantFuture
 
-    /// Whether the dashboard is on the Touch Bar (so its ticker needs frames).
-    var isOpen: Bool { bar.isVisible }
-
     func install() {
         stripButton.target = self
         stripButton.action = #selector(toggle)
@@ -163,7 +160,6 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// off), and folds away again once it no longer is.
     func render(_ face: Face, t: Double, focused: SessionState?, autoExpand: Bool) {
         stripButton.image = Spark.image(face.mood, t: t, size: 24, color: Spark.color(face.mood))
-        stripButton.bezelColor = face.stripColor
         last = (face, t)
         jumpTarget = focused?.hostApp.map { ($0, focused?.tty) }
         // The dashboard is drawn only while it is on the Touch Bar.

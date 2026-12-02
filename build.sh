@@ -13,6 +13,7 @@ swiftc -O -swift-version 5 -import-objc-header Sources/App/PrivateTouchBar.h \
   Sources/Shared/*.swift Sources/App/*.swift \
   -o build/ClaudeTouchBar.app/Contents/MacOS/ClaudeTouchBar
 sed "s|__BUNDLE_ID__|$CTB_ID|" Resources/Info.plist > build/ClaudeTouchBar.app/Contents/Info.plist
-codesign --force --deep --sign - build/ClaudeTouchBar.app >/dev/null 2>&1
+# Ad-hoc signed, so it runs on Apple silicon; quiet unless it fails.
+codesign --force --deep --sign - build/ClaudeTouchBar.app 2>/dev/null || codesign --force --deep --sign - build/ClaudeTouchBar.app
 
 echo "built build/ctb-hook and build/ClaudeTouchBar.app ($CTB_ID)"

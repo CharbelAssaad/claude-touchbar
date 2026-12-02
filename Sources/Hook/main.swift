@@ -8,7 +8,7 @@ import Foundation
 
 /// Runs `body` holding an exclusive lock on `url`'s lock file: hooks for parallel tool calls run at the same time.
 func locked(_ url: URL, _ body: () -> Void) {
-    let fd = open(url.path + ".lock", O_CREAT | O_RDWR, 0o644)
+    let fd = open(url.path + ".lock", O_CREAT | O_RDWR, 0o600)
     guard fd >= 0 else { return body() }
     defer { close(fd) }
     flock(fd, LOCK_EX)
@@ -110,6 +110,11 @@ func editedFile(_ tool: String, _ input: [String: Any]) -> String? {
 
 func record(turnSeconds: Double, tools: Int, edits: Int, at now: Date) {
     let url = Paths.day(now)
+    // Earlier days' lock files are done with.
+    let today = url.lastPathComponent + ".lock"
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: Paths.stats.path)) ?? [] where name.hasSuffix(".lock") && name != today {
+        try? FileManager.default.removeItem(at: Paths.stats.appendingPathComponent(name))
+    }
     locked(url) {
         var day = Coding.read(DayStats.self, from: url) ?? DayStats()
         day.turns += 1
@@ -168,7 +173,8 @@ func handle(_ event: [String: Any]) {
     update(id, event) { s, now in
         switch name {
         case "SessionStart":
-            s.phase = .idle
+            // After a compaction mid-turn the session starts again with Claude still at work.
+            if (event["source"] as? String) == "compact", s.turnStartedAt != nil { s.phase = .thinking } else { s.phase = .idle }
         case "UserPromptSubmit":
             s.phase = .thinking
             s.turnStartedAt = now
@@ -195,12 +201,17 @@ func handle(_ event: [String: Any]) {
             if movesOn(s), s.ask?.tool == tool { s.ask = nil }
         case "Notification":
             let message = event["message"] as? String ?? "Claude needs you"
-            // The reminder after a minute idle is not a request: the turn is already over.
-            if message.localizedCaseInsensitiveContains("waiting for your input") {
+            // By its type: a permission prompt or an MCP server's question needs you; the reminder after a minute
+            // idle does not (the turn is already over), nor a sign-in that went through. Older versions send only
+            // the message.
+            switch event["notification_type"] as? String ?? (message.localizedCaseInsensitiveContains("waiting for your input") ? "idle_prompt" : "permission_prompt") {
+            case "idle_prompt":
                 if s.phase != .done { s.phase = .idle }
-            } else {
+            case "permission_prompt", "elicitation_dialog":
                 s.phase = .waiting
                 s.message = message
+            default:
+                break
             }
         case "PreCompact":
             s.phase = .compacting
@@ -232,16 +243,30 @@ func toolName(_ tool: String) -> String {
     return parts.count >= 3 && parts[0] == "mcp" ? "\(parts[1]) · \(parts[2...].joined(separator: "__"))" : tool
 }
 
-/// All of `s` on one line, every line of it kept: what you allow must not hide on a second line.
-func flat(_ s: String, _ max: Int) -> String {
-    let lines = s.split(whereSeparator: \.isNewline).map { $0.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ") }
-    let joined = lines.filter { !$0.isEmpty }.joined(separator: " ⏎ ")
-    return joined.count > max ? String(joined.prefix(max - 1)) + "…" : joined
+/// The longest request the Touch Bar answers, in characters: a longer one could not be shown whole, and stays in the
+/// terminal.
+let longestShown = 600
+
+/// All of `s` on one line, exactly: a line break shows as ⏎, a tab as →, and any other control or bidi character
+/// (which could make the text read other than it runs) as its code, ‹U+202E›. Nil when it is longer than `max`:
+/// what you allow must not hide past the end.
+func flat(_ s: String, _ max: Int) -> String? {
+    var out = ""
+    for character in s {
+        if character.isNewline { out += " ⏎ "; continue }
+        if character == "\t" { out += "→"; continue }
+        for scalar in character.unicodeScalars {
+            let hidden = scalar.properties.generalCategory == .control || scalar.properties.generalCategory == .format
+            out += hidden ? String(format: "‹U+%04X›", scalar.value) : String(scalar)
+        }
+    }
+    return out.count > max ? nil : out
 }
 
-/// All of what a tool would do, for the Touch Bar to show before you allow it.
+/// All of what a tool would do, for the Touch Bar to show before you allow it; nil when it cannot be shown whole.
+/// For an edit, the file's path: the change itself is in the terminal.
 func full(_ tool: String, _ input: [String: Any]) -> String? {
-    let text = { (key: String) in (input[key] as? String).map { flat($0, 600) } }
+    let text = { (key: String) in (input[key] as? String).flatMap { flat($0, longestShown) } }
     switch tool {
     case "Bash": return text("command")
     case "Read", "Edit", "MultiEdit", "Write": return text("file_path")
@@ -249,8 +274,8 @@ func full(_ tool: String, _ input: [String: Any]) -> String? {
     case "WebFetch": return text("url")
     case "WebSearch": return text("query")
     default:
-        guard !input.isEmpty, let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]) else { return nil }
-        return flat(String(decoding: data, as: UTF8.self), 600)
+        guard let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]) else { return nil }
+        return flat(String(decoding: data, as: UTF8.self), longestShown)
     }
 }
 
@@ -263,8 +288,10 @@ func permission(_ event: [String: Any], session id: String) {
     let input = event["tool_input"] as? [String: Any] ?? [:]
     let app = Coding.read(AppPresence.self, from: Paths.app)
     let holds = app.map { $0.answers && $0.isRunning } ?? false
-    let ask = holds && !terminalOnly.contains(tool)
-        ? Ask(id: UUID().uuidString, pid: getpid(), tool: tool, full: full(tool, input), at: Date(), agent: event["agent_id"] as? String)
+    // Held only when the Touch Bar can show all of it.
+    let shown = full(tool, input)
+    let ask = holds && !terminalOnly.contains(tool) && shown != nil
+        ? Ask(id: UUID().uuidString, pid: getpid(), tool: tool, full: shown, at: Date(), agent: event["agent_id"] as? String)
         : nil
     update(id, event) { s, _ in
         s.phase = .waiting
@@ -322,6 +349,8 @@ func decide(_ answer: Answer) {
     if let data = try? JSONSerialization.data(withJSONObject: out) { FileHandle.standardOutput.write(data) }
 }
 
+// What the hook writes (prompts, commands) is for this user alone, as Claude Code's own files are.
+umask(0o077)
 let input = FileHandle.standardInput.readDataToEndOfFile()
 if let event = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] { handle(event) }
 exit(0)

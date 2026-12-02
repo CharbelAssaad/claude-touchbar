@@ -3,6 +3,7 @@
 # and write a temporary folder. `--shots DIR` also saves a Touch Bar screenshot of each step there.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+command -v jq >/dev/null || { echo "the demo needs jq: macOS 15 and later include it; before that, brew install jq" >&2; exit 1; }
 [ -x build/ctb-hook ] || ./build.sh >/dev/null
 SHOTS=""
 [ "${1:-}" = "--shots" ] && SHOTS="${2:?--shots needs a folder}" && mkdir -p "$SHOTS"

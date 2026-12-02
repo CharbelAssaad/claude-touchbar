@@ -42,9 +42,23 @@ event Stop
 check "the turn ends, timed" '.phase + " " + (.lastTurnSeconds >= 0|tostring) + " " + (.turnStartedAt == null|tostring)' "done true true"
 event Notification '"message":"Claude is waiting for your input"'
 check "the idle reminder is no request" '.phase' "done"
+event Notification '"message":"Claude is waiting for your input","notification_type":"idle_prompt"'
+check "nor is it by its type" '.phase' "done"
+event Notification '"message":"Signed in","notification_type":"auth_success"'
+check "a sign-in is no request" '.phase' "done"
 DAY="$CTB_DIR/stats/$(date +%Y-%m-%d).json"
 got="$(jq -r '"\(.turns) \(.tools) \(.edits)"' "$DAY")"
 [ "$got" = "1 3 1" ] && { pass=$((pass + 1)); echo "  ok    the day counts the turn, its tools and files"; } || { fail=$((fail + 1)); echo "  FAIL  day stats: wanted '1 3 1', got '$got'"; }
+
+echo "compaction"
+event UserPromptSubmit
+event PreCompact
+check "compacting" '.phase' "compacting"
+event SessionStart '"source":"compact"'
+check "after a compaction mid-turn, Claude is still at work" '.phase' "thinking"
+event Notification '"message":"Your MCP server asks something","notification_type":"elicitation_dialog"'
+check "an MCP server's question waits for you" '.phase' "waiting"
+event Stop
 
 echo "hooks at once"
 event UserPromptSubmit
@@ -71,7 +85,9 @@ event UserPromptSubmit
 out="$(event PermissionRequest "$ASK_BASH")"
 check "a request shows at once" '.phase + " | " + .message' "waiting | Claude needs your permission to use Bash"
 same "with no app, it is not held: nothing printed" "$(jq -r '.ask == null' "$FILE") $out" "true "
-sleep 600 & STANDIN=$!   # stands in for the app: a live process
+# Stands in for the app: a live process by the app's name (a copy of /bin/sleep would be killed on sight).
+printf '#include <unistd.h>\nint main(void) { sleep(600); return 0; }\n' | cc -x c - -o "$CTB_DIR/ClaudeTouchBar"
+"$CTB_DIR/ClaudeTouchBar" & STANDIN=$!
 trap 'kill $STANDIN 2>/dev/null; rm -rf "$CTB_DIR"' EXIT
 echo "{\"pid\":$STANDIN,\"answers\":false,\"wait\":5}" > "$CTB_DIR/app.json"
 out="$(event PermissionRequest "$ASK_BASH")"
@@ -79,7 +95,8 @@ same "with the app not answering, it is not held" "$(jq -r '.ask == null' "$FILE
 echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":5}" > "$CTB_DIR/app.json"
 event PermissionRequest "$ASK_BASH" > "$CTB_DIR/out" & waiting=$!
 held
-check "held for the Touch Bar, every line of the command shown" '.ask.full' "rm -rf build ⏎ npm test"
+check "held for the Touch Bar, every line of the command shown as it is" '.ask.full' "rm -rf build ⏎ npm   test"
+same "the session's files are this user's alone" "$(stat -f '%Lp' "$FILE") $(stat -f '%Lp' "$CTB_DIR/sessions")" "600 700"
 answer allow; wait $waiting
 same "Allow prints allow" "$(jq -r .hookSpecificOutput.hookEventName,.hookSpecificOutput.decision.behavior "$CTB_DIR/out" | tr '\n' ' ')" "PermissionRequest allow "
 check "allowed: the tool runs, the request is gone" '.phase + " " + (.ask == null|tostring)' "tool true"
@@ -118,6 +135,17 @@ wait $waiting
 same "switched off meanwhile, it lets go within a second" "$(cat "$CTB_DIR/out") $(( $(date +%s) - start < 3 ))" " 1"
 out="$(event PermissionRequest '"tool_name":"AskUserQuestion","tool_input":{"questions":[]}')"
 same "a question for you stays in the terminal" "$(jq -r '.ask == null' "$FILE") $out" "true "
+long="$(printf 'x%.0s' $(seq 1 700))"
+out="$(event PermissionRequest '"tool_name":"Bash","tool_input":{"command":"echo '"$long"'"}')"
+same "a command too long to show whole stays in the terminal" "$(jq -r '.ask == null' "$FILE") $out" "true "
+echo "{\"pid\":$STANDIN,\"answers\":true,\"wait\":30}" > "$CTB_DIR/app.json"
+event PermissionRequest '"tool_name":"Bash","tool_input":{"command":"echo \u202egnp.exe"}' > "$CTB_DIR/out" & waiting=$!
+held
+check "a direction-changing character shows as its code" '.ask.full' "echo ‹U+202E›gnp.exe"
+answer deny; wait $waiting
+echo "{\"pid\":$$,\"answers\":true,\"wait\":30}" > "$CTB_DIR/app.json"
+out="$(event PermissionRequest "$ASK_BASH")"
+same "a stale app.json naming another live process holds nothing" "$(jq -r '.ask == null' "$FILE") $out" "true "
 kill $STANDIN 2>/dev/null; wait $STANDIN 2>/dev/null
 out="$(event PermissionRequest "$ASK_BASH")"
 same "with the app gone (a stale app.json), it is not held" "$(jq -r '.ask == null' "$FILE") $out" "true "

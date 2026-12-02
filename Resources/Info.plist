@@ -17,7 +17,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>10.15</string>
+	<string>13.5</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>To bring forward the Terminal or iTerm2 tab a Claude Code session runs in.</string>
 	<key>LSUIElement</key>

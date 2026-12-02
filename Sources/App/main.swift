@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var moving = true
     private var lastTick = Date()
     private let transcripts = TranscriptReader()
+    /// SIGTERM (`pkill`, `launchctl bootout`), handled as a Quit: app.json goes, and the exit is a clean one.
+    private var terminate: DispatchSourceSignal?
     /// Claude's latest words in the focused session.
     private var reply: Reply?
     /// What the hook last read of us (`Paths.app`).
@@ -28,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         touchBar.onAnswer = { [weak self] id, answer in self?.answer(id, answer) }
         menuBar.onShowTouchBar = { [weak self] in self?.touchBar.show() }
         menuBar.snapshot = { [weak self] in self?.snapshot ?? Snapshot(sessions: [], today: DayStats()) }
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        terminate = source
         touchBar.install()
         menuBar.install()
         reload()
@@ -128,6 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// What the app writes (app.json, answers) is for this user alone, as the hook's files are.
+umask(0o077)
 // Top-level code runs on the main thread.
 MainActor.assumeIsolated {
     let app = NSApplication.shared
