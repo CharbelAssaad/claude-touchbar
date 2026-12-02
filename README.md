@@ -6,9 +6,16 @@ no network, and it adds nothing to Claude's context or usage.
 
 > Unofficial. Not made, endorsed or supported by Anthropic. "Claude" and the spark are Anthropic's.
 
+![A Claude Code turn on the Touch Bar: searching, thinking, editing, asking to run npm test (Allow, Deny), done with confetti](docs/demo.gif)
+
+<sub>The demo (`./scripts/demo.sh`, with the dashboard open), recorded from the Touch Bar: a turn that edits a file, asks
+to run the tests, is allowed, and ends.</sub>
+
 ## What it shows
 
 **The spark** sits in the Control Strip, beside brightness and volume, and in the menu bar:
+
+<img src="docs/spark.gif" width="420" alt="The spark in the Control Strip: resting, working, compacting, done">
 
 | Spark | Means |
 |---|---|
@@ -20,9 +27,7 @@ no network, and it adds nothing to Claude's context or usage.
 
 **Tap it** for the dashboard, across the whole Touch Bar:
 
-```
- ✕  [✳ Editing]  ✏️ worker.ts  💬 Claude's latest words, scrolling…  ⏱ 1:40 🔧 30 ✏️ 2  +●  [↗ my-app]
-```
+![The dashboard: ✕, the Editing pill, worker.ts, Claude's latest words, the clock and counts, a dot for another session, ↗ my-app](docs/dashboard.png)
 
 - **the pill**: the tool's verb ("Editing", "Running", "Searching", "Browsing", "Delegating"…), or a musing between
   tools ("Pondering…", "Noodling…", "Percolating…"); tap it to cycle through your sessions;
@@ -43,9 +48,7 @@ Bash") and folds away once you have answered.
 **Allow or Deny from the Touch Bar**, once switched on ("Allow or Deny on the Touch Bar" in the menu bar, or
 `answerPermissions` below):
 
-```
- ✕  [✳ Needs you]  ⚡️ npm test  Claude needs your permission to use Bash · npm test   [Deny] [Allow]  [↗ my-app]
-```
+![Needs you: npm test, "Claude needs your permission to use Bash · npm test", Deny, Allow, ↗ my-app](docs/allow-deny.png)
 
 - the request shows the moment Claude asks, with all of what it would do: the whole command (every line of it), the
   file's path, the URL, an MCP tool's input;
@@ -173,6 +176,7 @@ Sources/Hook/main.swift      ctb-hook
 Sources/App/                 the app: Face (what to show), Spark (the animation), Ticker, Transcript, TouchBar,
                              MenuBar, Store, DFR
 scripts/                     config.sh, hooks.sh (add or remove the hooks), selftest.sh, demo.sh
+docs/                        the recordings and screenshots above, taken from the Touch Bar while the demo ran
 build.sh install.sh uninstall.sh
 ```
 
